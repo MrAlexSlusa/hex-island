@@ -14,50 +14,62 @@ import { dieUrl, iconUrl } from '../render/assets';
 import type { InteractionMode } from '../render/renderer';
 import { clear, el } from './dom';
 
-export function renderPlayers(root: HTMLElement, state: GameState, human: number) {
+/**
+ * The scoreboard. `me` is the seat whose hidden points may be shown, or -1
+ * while the phone is covered between players.
+ */
+export function renderPlayers(root: HTMLElement, state: GameState, me: number) {
   clear(root);
+  const multi = state.players.filter((p) => !p.isBot).length > 1;
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[i];
-    const isHuman = i === human;
-    const points = isHuman ? totalVictoryPoints(state, i) : publicVictoryPoints(state, i);
-    const hidden = state.winner !== null;
-    const shown = hidden ? totalVictoryPoints(state, i) : points;
+    const isMe = i === me;
+    const over = state.winner !== null;
+    const shown = isMe || over ? totalVictoryPoints(state, i) : publicVictoryPoints(state, i);
 
     const badges: HTMLElement[] = [];
     if (state.longestRoad.owner === i) {
-      badges.push(el('span', { class: 'badge', title: `Longest road: ${state.longestRoad.length}` }, 'ROAD +2'));
+      badges.push(el('span', { class: 'badge', title: `Longest road: ${state.longestRoad.length}` }, 'ROAD'));
     }
     if (state.largestArmy.owner === i) {
-      badges.push(el('span', { class: 'badge army', title: `Knights: ${state.largestArmy.size}` }, 'ARMY +2'));
+      badges.push(el('span', { class: 'badge army', title: `Knights: ${state.largestArmy.size}` }, 'ARMY'));
     }
 
-    const unplayedDev = p.devCards.filter((c) => !c.played && c.type !== 'victoryPoint').length;
+    const unplayedDev = p.devCards.filter((c) => !c.played).length;
+    const cards = bagTotal(p.resources);
+
+    let tag: HTMLElement | null = null;
+    if (p.isBot && p.difficulty) tag = el('span', { class: `tag tag-${p.difficulty}` }, p.difficulty);
+    else if (isMe && !multi) tag = el('span', { class: 'tag' }, 'you');
 
     root.append(
-      el('div', { class: `player-card${state.current === i ? ' is-current' : ''}` }, [
-        el(
-          'div',
-          { class: 'player-avatar', style: { background: p.color } },
-          p.name.slice(0, 1).toUpperCase(),
-        ),
-        el('div', { class: 'player-main' }, [
-          el('div', { class: 'player-name' }, [
-            p.name,
-            isHuman ? el('span', { class: 'tag' }, 'you') : null,
-            p.isBot && p.difficulty
-              ? el('span', { class: `tag tag-${p.difficulty}` }, p.difficulty)
-              : null,
+      el(
+        'div',
+        {
+          class: `player-card${state.current === i ? ' is-current' : ''}${cards > 7 ? ' is-heavy' : ''}`,
+          style: { ['--accent' as string]: p.color },
+        },
+        [
+          el('div', { class: 'player-avatar', style: { background: p.color } }, [
+            p.name.slice(0, 1).toUpperCase(),
+            p.isBot ? el('span', { class: 'bot-mark', title: 'Bot' }, 'AI') : null,
           ]),
-          el('div', { class: 'player-stats' }, [
-            el('span', {}, [el('b', {}, String(bagTotal(p.resources))), ' cards']),
-            el('span', {}, [el('b', {}, String(unplayedDev)), ' dev']),
-            el('span', {}, [el('b', {}, String(p.knightsPlayed)), ' knights']),
-            el('span', {}, [el('b', {}, String(p.piecesLeft.road)), ' roads left']),
+          el('div', { class: 'player-main' }, [
+            el('div', { class: 'player-name' }, [el('span', { class: 'nm' }, p.name), tag]),
+            el('div', { class: 'player-stats' }, [
+              el('span', { class: 'stat', title: 'Resource cards' }, [el('i', { class: 'ico ico-cards' }), el('b', {}, String(cards))]),
+              el('span', { class: 'stat', title: 'Development cards' }, [el('i', { class: 'ico ico-dev' }), el('b', {}, String(unplayedDev))]),
+              el('span', { class: 'stat', title: 'Knights played' }, [el('i', { class: 'ico ico-knight' }), el('b', {}, String(p.knightsPlayed))]),
+              el('span', { class: 'stat wide', title: 'Roads left' }, [el('i', { class: 'ico ico-road' }), el('b', {}, String(p.piecesLeft.road))]),
+            ]),
+            badges.length ? el('div', { class: 'badges' }, badges) : null,
           ]),
-          badges.length ? el('div', { class: 'badges' }, badges) : null,
-        ]),
-        el('div', { class: 'player-vp' }, [String(shown), el('small', {}, isHuman || hidden ? 'POINTS' : 'OPEN')]),
-      ]),
+          el('div', { class: 'player-vp', title: isMe || over ? 'Victory points' : 'Visible victory points' }, [
+            String(shown),
+            el('small', {}, 'VP'),
+          ]),
+        ],
+      ),
     );
   }
 }
@@ -120,13 +132,20 @@ export function renderHand(
   handRoot: HTMLElement,
   countRoot: HTMLElement,
   state: GameState,
-  human: number,
+  me: number,
 ) {
   clear(handRoot);
-  const p = state.players[human];
+  if (me < 0) {
+    // Covered while the phone changes hands: show backs, not counts.
+    for (let i = 0; i < 5; i++) handRoot.append(el('div', { class: 'card-chip is-back' }));
+    countRoot.textContent = '';
+    countRoot.classList.remove('is-over');
+    return;
+  }
+  const p = state.players[me];
   for (const r of RESOURCES) {
     handRoot.append(
-      el('div', { class: `card-chip${p.resources[r] === 0 ? ' is-empty' : ''}`, title: RESOURCE_LABEL[r] }, [
+      el('div', { class: `card-chip res-${r}${p.resources[r] === 0 ? ' is-empty' : ''}`, title: RESOURCE_LABEL[r] }, [
         el('img', { src: iconUrl(r), alt: RESOURCE_LABEL[r] }),
         el('span', { class: 'name' }, RESOURCE_LABEL[r]),
         el('span', { class: 'count' }, String(p.resources[r])),
@@ -136,7 +155,7 @@ export function renderHand(
 
   const unplayed = p.devCards.filter((c) => !c.played);
   if (unplayed.length > 0) {
-    handRoot.append(el('div', { class: 'dev-chip' }, [`${unplayed.length}`, el('br'), 'dev']));
+    handRoot.append(el('div', { class: 'dev-chip', title: 'Development cards' }, [el('b', {}, `${unplayed.length}`), 'dev']));
   }
 
   const total = bagTotal(p.resources);
@@ -187,16 +206,19 @@ export function renderControls(
   handlers: ControlHandlers,
 ) {
   clear(root);
+  if (state.phase === 'gameOver') {
+    root.append(el('span', { class: 'status-pill' }, 'Game over'));
+    return;
+  }
+  if (human < 0) {
+    root.append(el('span', { class: 'status-pill' }, `Waiting for ${state.players[state.current].name}`));
+    return;
+  }
   const myTurn = state.current === human && !busy;
   const hand = state.players[human].resources;
 
-  if (state.phase === 'gameOver') {
-    root.append(el('span', { class: 'tag' }, 'Game over'));
-    return;
-  }
-
   if (state.phase === 'rollDice' && myTurn) {
-    root.append(el('button', { class: 'btn btn-gold', onclick: handlers.onRoll }, 'Roll dice'));
+    root.append(el('button', { class: 'btn btn-gold btn-roll', onclick: handlers.onRoll }, 'Roll dice'));
   }
 
   const inBuildPhase = state.phase === 'main' && myTurn;
@@ -204,7 +226,7 @@ export function renderControls(
 
   if (placing) {
     root.append(
-      el('button', { class: 'btn btn-warn', onclick: handlers.onCancel }, 'Cancel placement'),
+      el('button', { class: 'btn btn-ghost', onclick: handlers.onCancel }, 'Cancel'),
     );
   }
 
@@ -235,7 +257,7 @@ export function renderControls(
         el(
           'button',
           {
-            class: 'btn btn-primary',
+            class: 'btn btn-build',
             disabled: !b.ok,
             title: b.ok ? '' : 'Not affordable, or nowhere legal to put it',
             onclick: () => handlers.onBuild(b.mode),
@@ -249,14 +271,14 @@ export function renderControls(
       el(
         'button',
         {
-          class: 'btn btn-secondary',
+          class: 'btn btn-build',
           disabled: !canBuyDevCard(state, human),
           onclick: handlers.onDev,
         },
         ['Dev card', costTag(COSTS.devCard)],
       ),
       el('button', { class: 'btn btn-secondary', onclick: handlers.onTrade }, 'Trade'),
-      el('button', { class: 'btn btn-warn', onclick: handlers.onEndTurn }, 'End turn'),
+      el('button', { class: 'btn btn-primary btn-end', onclick: handlers.onEndTurn }, 'End turn'),
     );
   }
 
@@ -267,7 +289,7 @@ export function renderControls(
       : state.current === human || state.phase === 'discard'
         ? 'Your move is on the board'
         : `Waiting for ${waiting.name}`;
-    root.append(el('span', { class: 'tag' }, label));
+    root.append(el('span', { class: 'status-pill' }, label));
   }
 }
 
@@ -277,18 +299,18 @@ export function hintFor(state: GameState, mode: InteractionMode, human: number):
   if (state.current !== human && state.phase !== 'discard') return '';
   switch (state.phase) {
     case 'setupSettlement':
-      return 'Click a highlighted corner to found your settlement';
+      return 'Tap a highlighted corner to found your settlement';
     case 'setupRoad':
       return 'Now place a road touching that settlement';
     case 'moveRobber':
-      return 'Click a hex to move the robber there';
+      return 'Tap a hex to move the robber there';
     case 'roadBuilding':
       return `Road Building: place ${state.freeRoadsRemaining} free road${state.freeRoadsRemaining === 1 ? '' : 's'}`;
     default:
       break;
   }
-  if (mode === 'settlement') return 'Click a highlighted corner to build a settlement';
-  if (mode === 'city') return 'Click one of your settlements to upgrade it';
-  if (mode === 'road') return 'Click a highlighted edge to build a road';
+  if (mode === 'settlement') return 'Tap a highlighted corner to build a settlement';
+  if (mode === 'city') return 'Tap one of your settlements to upgrade it';
+  if (mode === 'road') return 'Tap a highlighted edge to build a road';
   return '';
 }

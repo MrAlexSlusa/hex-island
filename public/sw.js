@@ -11,7 +11,7 @@
  * Bump VERSION to throw away every cached file on the next visit.
  */
 
-const VERSION = 'hex-island-v1';
+const VERSION = 'hex-island-v2';
 
 /** Enough to render the menu offline. Paths are relative to the SW's own URL. */
 const SHELL = [

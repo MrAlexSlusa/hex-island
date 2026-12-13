@@ -25,6 +25,7 @@ import { clear, el, qs, sleep, toast } from './dom';
 import {
   devCardDialog,
   discardDialog,
+  handoffScreen,
   offerResponseDialog,
   offerResultsDialog,
   tradeDialog,
@@ -62,6 +63,7 @@ const DICE_ROLL_MS = 760;
 
 export interface GameScreenOptions {
   state: GameState;
+  /** The seat whose hand is shown first. */
   human: number;
   assets: Assets;
   onExit(): void;
@@ -69,7 +71,18 @@ export interface GameScreenOptions {
 
 export class GameScreen {
   state: GameState;
-  private readonly human: number;
+  /**
+   * Whose hand is on screen. With one person at the table this never changes;
+   * in a pass-and-play game it follows the phone from player to player.
+   */
+  private viewer: number;
+  /** More than one person shares this device, so hands must be hidden. */
+  private readonly multi: boolean;
+  /**
+   * Whether the viewer has confirmed they hold the phone. Cleared whenever
+   * the turn moves to anyone else, so a hand never stays up for the table.
+   */
+  private revealed: boolean;
   private readonly assets: Assets;
   private readonly onExit: () => void;
 
@@ -98,7 +111,10 @@ export class GameScreen {
 
   constructor(options: GameScreenOptions) {
     this.state = options.state;
-    this.human = options.human;
+    this.multi = this.state.players.filter((p) => !p.isBot).length > 1;
+    // Shared phone: nobody has picked it up yet, so the first player is asked.
+    this.viewer = this.multi ? -1 : options.human;
+    this.revealed = !this.multi;
     this.assets = options.assets;
     this.onExit = options.onExit;
 
@@ -142,6 +158,10 @@ export class GameScreen {
       saveToStorage(this.state);
       toast('Game saved', 'info');
     };
+    // On a phone the log is a drawer over the board rather than a column.
+    const screen = qs('#screen-game');
+    qs('#btn-log').onclick = () => screen.classList.toggle('log-open');
+    qs('#btn-log-close').onclick = () => screen.classList.remove('log-open');
   }
 
   private wirePointer() {
@@ -317,9 +337,10 @@ export class GameScreen {
 
   private computeHints(): RenderHints {
     const state = this.state;
-    const hints = emptyHints(this.human);
-    const myMove = state.current === this.human;
-    const robberIsMine = (state.robberMover ?? state.current) === this.human;
+    const me = this.me;
+    const hints = emptyHints(Math.max(me, 0));
+    const myMove = me >= 0 && state.current === me;
+    const robberIsMine = me >= 0 && (state.robberMover ?? state.current) === me;
 
     let mode: InteractionMode = 'none';
     if (state.phase === 'setupSettlement' && myMove) mode = 'settlement';
@@ -328,18 +349,18 @@ export class GameScreen {
     else if (state.phase === 'moveRobber' && robberIsMine) mode = 'robber';
     else if (state.phase === 'main' && myMove) mode = this.mode;
 
-    if (this.pumping && state.current !== this.human) mode = 'none';
+    if (this.pumping && state.current !== me) mode = 'none';
     hints.mode = mode;
 
     if (mode === 'settlement') {
       hints.validVertices = new Set(
-        validSettlementSpots(state, this.human, { setup: state.phase === 'setupSettlement' }),
+        validSettlementSpots(state, me, { setup: state.phase === 'setupSettlement' }),
       );
     } else if (mode === 'city') {
-      hints.validVertices = new Set(validCitySpots(state, this.human));
+      hints.validVertices = new Set(validCitySpots(state, me));
     } else if (mode === 'road') {
       hints.validEdges = new Set(
-        validRoadSpots(state, this.human, {
+        validRoadSpots(state, me, {
           setup: state.phase === 'setupRoad' ? state.setupSettlement : null,
           ignoreCost: state.phase === 'roadBuilding' || state.phase === 'setupRoad',
         }),
@@ -423,12 +444,14 @@ export class GameScreen {
     if (action.type === 'END_TURN' || before.phase.startsWith('setup')) {
       this.turnStartedAt = Date.now();
     }
+    // The phone is about to change hands: cover the hand straight away.
+    if (this.multi && next.current !== this.viewer) this.revealed = false;
 
     this.refresh();
     await this.playEvents(before, next.events);
     this.refresh();
 
-    if (next.phase === 'main' && next.current === this.human && action.type !== 'END_TURN') {
+    if (next.phase === 'main' && !next.players[next.current].isBot && action.type !== 'END_TURN') {
       saveToStorage(next);
     }
     return true;
@@ -542,7 +565,8 @@ export class GameScreen {
           this.refresh();
           await sleep(500);
           clearStorage();
-          const choice = await victoryDialog(state, this.human);
+          // Shared device: everyone sees the result, so nobody is "you".
+          const choice = await victoryDialog(state, this.multi ? -1 : this.viewer);
           if (choice === 'menu') {
             this.destroy();
             this.onExit();
@@ -550,28 +574,36 @@ export class GameScreen {
           return;
         }
 
-        // The human's own prompts.
-        if (state.phase === 'discard' && state.pendingDiscards[this.human] !== undefined) {
-          const picked = await discardDialog(state, this.human, state.pendingDiscards[this.human]);
-          await this.dispatch({ type: 'DISCARD', player: this.human, resources: picked });
-          continue;
+        // People's own prompts, each after the phone reaches them.
+        if (state.phase === 'discard') {
+          const owing = Object.keys(state.pendingDiscards)
+            .map(Number)
+            .find((i) => !state.players[i].isBot);
+          if (owing !== undefined) {
+            const owed = state.pendingDiscards[owing];
+            await this.handTo(owing, `A seven was rolled: discard ${owed} card${owed === 1 ? '' : 's'}.`);
+            const picked = await discardDialog(state, owing, owed);
+            await this.dispatch({ type: 'DISCARD', player: owing, resources: picked });
+            continue;
+          }
         }
 
-        if (
-          state.phase === 'selectVictim' &&
-          (state.robberMover ?? state.current) === this.human
-        ) {
+        const robber = state.robberMover ?? state.current;
+        if (state.phase === 'selectVictim' && !state.players[robber].isBot) {
+          await this.handTo(robber, 'Choose who to rob.');
           const victim = await victimDialog(state, state.victimCandidates);
           await this.dispatch({ type: 'STEAL', victim });
           continue;
         }
 
         const offer = state.tradeOffer;
-        if (offer && offer.to.includes(this.human) && !offer.responses[this.human]) {
-          const answer = await offerResponseDialog(state, this.human, offer);
+        const asked = offer?.to.find((i) => !state.players[i].isBot && !offer.responses[i]);
+        if (offer && asked !== undefined) {
+          await this.handTo(asked, `${state.players[offer.from].name} offers you a trade.`);
+          const answer = await offerResponseDialog(state, asked, offer);
           await this.dispatch({
             type: 'RESPOND_TRADE',
-            player: this.human,
+            player: asked,
             response: answer.response,
             counter: answer.counter,
           });
@@ -592,10 +624,11 @@ export class GameScreen {
           continue;
         }
 
-        // Our own offer has come back answered.
-        if (offer && offer.from === this.human) {
+        // A person's own offer has come back answered.
+        if (offer && !state.players[offer.from].isBot) {
           const everyoneAnswered = offer.to.every((p) => offer.responses[p]);
           if (everyoneAnswered) {
+            await this.handTo(offer.from, 'Your trade offer has been answered.');
             const pick = await offerResultsDialog(state, offer);
             if (pick) {
               await this.dispatch({
@@ -610,12 +643,84 @@ export class GameScreen {
           }
         }
 
+        // Nothing automatic left: whoever moves next does it on the board.
+        const actor = this.boardActor(state);
+        if (actor !== null) await this.handTo(actor, this.turnReason(state));
         break;
       }
     } finally {
       this.pumping = false;
       this.refresh();
     }
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Pass and play
+   * ---------------------------------------------------------------- */
+
+  /** The seat whose hand and controls are live right now, or -1 if covered. */
+  private get me(): number {
+    return this.revealed ? this.viewer : -1;
+  }
+
+  /** The person (not a bot) who next moves on the board, if any. */
+  private boardActor(state: GameState): number | null {
+    let seat: number;
+    switch (state.phase) {
+      case 'setupSettlement':
+      case 'setupRoad':
+      case 'rollDice':
+      case 'main':
+      case 'roadBuilding':
+        seat = state.current;
+        break;
+      case 'moveRobber':
+        seat = state.robberMover ?? state.current;
+        break;
+      default:
+        return null;
+    }
+    return state.players[seat].isBot ? null : seat;
+  }
+
+  private turnReason(state: GameState): string {
+    switch (state.phase) {
+      case 'setupSettlement':
+        return 'Place a settlement.';
+      case 'setupRoad':
+        return 'Place a road.';
+      case 'rollDice':
+        return 'Your turn: roll the dice.';
+      case 'moveRobber':
+        return 'Move the robber.';
+      case 'roadBuilding':
+        return 'Place your free roads.';
+      default:
+        return 'Your turn.';
+    }
+  }
+
+  /**
+   * Makes sure `seat` is the one holding the phone. With one person at the
+   * table that is always so; otherwise the board is covered and they confirm.
+   */
+  private async handTo(seat: number, reason: string) {
+    if (!this.multi) return;
+    // Only bots moved since this person last had it: it never left their hands.
+    if (this.viewer === seat) {
+      if (!this.revealed) {
+        this.revealed = true;
+        this.refresh();
+      }
+      return;
+    }
+    this.revealed = false;
+    this.refresh();
+    await handoffScreen(this.state.players[seat], reason);
+    if (this.disposed) return;
+    this.viewer = seat;
+    this.revealed = true;
+    this.refresh();
   }
 
   /* ---------------------------------------------------------------- *
@@ -648,7 +753,9 @@ export class GameScreen {
   };
 
   private async openTrade() {
-    const result = await tradeDialog(this.state, this.human);
+    const me = this.me;
+    if (me < 0) return;
+    const result = await tradeDialog(this.state, me);
     if (!result) return;
 
     if (result.kind === 'bank') {
@@ -663,14 +770,15 @@ export class GameScreen {
       if (result.draft.give[r] > 0) give[r] = result.draft.give[r];
       if (result.draft.receive[r] > 0) receive[r] = result.draft.receive[r];
     }
-    const to = this.state.players.map((_, i) => i).filter((i) => i !== this.human);
+    const to = this.state.players.map((_, i) => i).filter((i) => i !== me);
     const ok = await this.dispatch({ type: 'OFFER_TRADE', give, receive, to });
     if (ok) await this.pump();
   }
 
   /** Opens the development-card tray. */
   async openDevCards() {
-    const action = await devCardDialog(this.state, this.human);
+    if (this.me < 0) return;
+    const action = await devCardDialog(this.state, this.me);
     if (action) {
       await this.dispatch(action);
       await this.pump();
@@ -698,66 +806,74 @@ export class GameScreen {
 
   refresh() {
     const state = this.state;
-    renderPlayers(qs('#players'), state, this.human);
+    const me = this.me;
+    renderPlayers(qs('#players'), state, me);
     renderLog(qs('#log'), state);
-    renderHand(qs('#hand'), qs('#hand-count'), state, this.human);
+    renderHand(qs('#hand'), qs('#hand-count'), state, me);
+    qs('#hand-title').textContent =
+      me >= 0 ? (this.multi ? `${state.players[me].name}'s hand` : 'Your hand') : 'Hand hidden';
     renderDice(qs('#dice-tray'), this.rollingDice ? null : state.dice, this.rollingDice);
 
     const controls = qs('#controls');
-    renderControls(controls, state, this.human, this.mode, this.pumping, this.handlers);
+    renderControls(controls, state, me, this.mode, this.pumping, this.handlers);
 
-    // A second row of card actions: play a development card.
+    // Play a development card.
     if (
-      state.current === this.human &&
+      me >= 0 &&
+      state.current === me &&
       (state.phase === 'main' || state.phase === 'rollDice') &&
       !this.pumping &&
-      state.players[this.human].devCards.some((c) => !c.played && c.type !== 'victoryPoint')
+      state.players[me].devCards.some((c) => !c.played && c.type !== 'victoryPoint')
     ) {
       controls.append(
         el(
           'button',
-          { class: 'btn btn-gold', onclick: () => void this.openDevCards() },
-          'Play dev card',
+          { class: 'btn btn-violet', onclick: () => void this.openDevCards() },
+          'Play card',
         ),
       );
     }
 
     const banner = qs('#banner');
+    const current = state.players[state.current];
     banner.textContent = this.bannerText();
-    banner.classList.toggle('is-waiting', state.current !== this.human);
+    banner.classList.toggle('is-waiting', state.current !== me);
+    banner.style.setProperty('--accent', current.color);
 
     const hint = qs('#board-hint');
-    const text = hintFor(state, this.computeHints().mode, this.human);
+    const text = hintFor(state, this.computeHints().mode, me);
     hint.textContent = text;
     hint.classList.toggle('is-shown', text.length > 0);
   }
 
   private bannerText(): string {
     const state = this.state;
-    const me = state.current === this.human;
+    const me = state.current === this.me;
     const who = state.players[state.current].name;
+    // On a shared phone "your turn" is ambiguous; say whose.
+    const yours = this.multi ? `${who}:` : 'Your turn -';
 
     if (state.phase === 'gameOver') {
-      return state.winner === this.human
+      return state.winner === this.me && !this.multi
         ? 'You win!'
         : `${state.players[state.winner ?? 0].name} wins!`;
     }
     if (state.phase === 'discard') {
       const waiting = Object.keys(state.pendingDiscards).map((i) => state.players[Number(i)].name);
-      return `Seven rolled - discarding: ${waiting.join(', ')}`;
+      return `Seven! Discarding: ${waiting.join(', ')}`;
     }
-    if (state.phase === 'setupSettlement') return me ? 'Your turn - place a settlement' : `${who} is placing a settlement`;
-    if (state.phase === 'setupRoad') return me ? 'Your turn - place a road' : `${who} is placing a road`;
+    if (state.phase === 'setupSettlement') return me ? `${yours} place a settlement` : `${who} is placing a settlement`;
+    if (state.phase === 'setupRoad') return me ? `${yours} place a road` : `${who} is placing a road`;
     if (state.phase === 'moveRobber') {
-      const mover = state.players[state.robberMover ?? state.current].name;
-      return state.robberMover === this.human ? 'Move the robber' : `${mover} is moving the robber`;
+      const mover = state.robberMover ?? state.current;
+      return mover === this.me ? 'Move the robber' : `${state.players[mover].name} is moving the robber`;
     }
     if (state.phase === 'selectVictim') return me ? 'Choose who to rob' : `${who} is choosing a victim`;
     if (state.phase === 'roadBuilding') return me ? 'Place your free roads' : `${who} is building roads`;
-    if (state.phase === 'rollDice') return me ? 'Your turn - roll the dice' : `${who} is rolling`;
+    if (state.phase === 'rollDice') return me ? `${yours} roll the dice` : `${who} is rolling`;
 
     const cards = bagTotal(state.players[state.current].resources);
-    return me ? 'Your turn - trade and build' : `${who} is playing (${cards} cards)`;
+    return me ? `${yours} trade and build` : `${who} is playing (${cards} cards)`;
   }
 }
 
@@ -767,4 +883,5 @@ export function resetGameScreen() {
     clear(qs(id));
   }
   qs('#modal-root').replaceChildren();
+  qs('#screen-game').classList.remove('log-open');
 }

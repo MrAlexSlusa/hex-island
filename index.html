@@ -17,7 +17,7 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-    <meta name="theme-color" content="#072241" />
+    <meta name="theme-color" content="#0a1a2f" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Hex Island" />
@@ -28,14 +28,36 @@
       <!-- ---------------------------------------------------------- -->
       <section class="screen screen-menu" id="screen-menu">
         <div class="menu-inner">
-          <h1 class="logo">HEX ISLAND</h1>
+          <div class="menu-art" id="menu-art" aria-hidden="true"></div>
+          <h1 class="logo">Hex Island</h1>
           <p class="tagline">Build &middot; Trade &middot; Settle</p>
-          <div class="menu-art" id="menu-art"></div>
+
           <div class="menu-buttons">
-            <button class="btn btn-primary btn-xl" id="btn-new-game">Play vs bots</button>
-            <button class="btn btn-secondary btn-xl" id="btn-continue">Continue saved game</button>
-            <button class="btn btn-ghost btn-xl" id="btn-how-to">How to play</button>
+            <button class="menu-card is-accent hidden" id="btn-continue">
+              <span class="menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+              </span>
+              <span class="menu-text"><b>Continue</b><small>Pick up your saved game</small></span>
+            </button>
+            <button class="menu-card" id="btn-new-game">
+              <span class="menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M11 1h2v3h4a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h4V1zM9 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-6 6v1.5h6V15H9zM1 9h2v5H1zm20 0h2v5h-2zM8 20h8v2H8z" /></svg>
+              </span>
+              <span class="menu-text"><b>Play vs bots</b><small>You against 1&ndash;4 computer players</small></span>
+            </button>
+            <button class="menu-card" id="btn-friends">
+              <span class="menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm8 0a3 3 0 1 1 0-6 3 3 0 0 1 0 6zM1 20c0-3.3 3.6-6 8-6s8 2.7 8 6v1H1v-1zm17.5 1v-1c0-1.9-.8-3.6-2.2-4.9.2 0 .5-.1.7-.1 3.3 0 6 2 6 4.5V21h-4.5z" /></svg>
+              </span>
+              <span class="menu-text"><b>Play with friends</b><small>Pass the phone around the table</small></span>
+            </button>
           </div>
+
+          <div class="menu-links">
+            <button class="link-btn" id="btn-how-to">How to play</button>
+            <button class="link-btn hidden" id="btn-install">Install on this phone</button>
+          </div>
+
           <p class="footnote">
             A personal fan project. Not affiliated with, or endorsed by, any board game publisher.
           </p>
@@ -44,37 +66,29 @@
 
       <!-- ---------------------------------------------------------- -->
       <section class="screen screen-new hidden" id="screen-new">
-        <div class="panel setup-panel">
-          <h2>New game</h2>
+        <div class="setup-panel">
+          <header class="setup-head">
+            <button class="icon-btn" id="btn-back-menu" aria-label="Back to menu">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z" /></svg>
+            </button>
+            <h2>New game</h2>
+          </header>
 
-          <div class="field">
-            <label for="input-name">Your name</label>
-            <input id="input-name" type="text" maxlength="14" value="You" />
+          <div class="seg seg-full" id="preset-row" role="tablist">
+            <button class="seg-btn" type="button" data-preset="bots">Vs bots</button>
+            <button class="seg-btn" type="button" data-preset="friends">With friends</button>
           </div>
 
           <div class="field">
-            <span class="field-label">Your colour</span>
-            <div class="colour-row" id="colour-row"></div>
+            <span class="field-label">Players &middot; tap a colour to change it</span>
+            <ol class="seat-list" id="seat-list"></ol>
+            <button class="btn btn-dashed" id="btn-add-seat" type="button">+ Add player</button>
           </div>
 
-          <div class="field">
-            <span class="field-label">Opponents</span>
-            <div class="seg" id="bot-count">
-              <button class="seg-btn" data-count="1">1</button>
-              <button class="seg-btn is-active" data-count="2">2</button>
-              <button class="seg-btn" data-count="3">3</button>
-              <button class="seg-btn" data-count="4">4</button>
-            </div>
-          </div>
-
-          <div class="field">
-            <span class="field-label">Difficulty, per opponent</span>
-            <div id="bot-list" class="bot-list"></div>
-          </div>
+          <p class="seat-summary" id="seat-summary"></p>
 
           <div class="setup-actions">
-            <button class="btn btn-ghost" id="btn-back-menu">Back</button>
-            <button class="btn btn-primary" id="btn-start">Start game</button>
+            <button class="btn btn-primary btn-xl" id="btn-start">Start game</button>
           </div>
         </div>
       </section>
@@ -82,12 +96,17 @@
       <!-- ---------------------------------------------------------- -->
       <section class="screen screen-game hidden" id="screen-game">
         <header class="topbar">
-          <button class="btn btn-ghost btn-sm" id="btn-to-menu">&#8592; Menu</button>
+          <button class="icon-btn" id="btn-to-menu" aria-label="Back to menu" title="Menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z" /></svg>
+          </button>
           <div class="banner" id="banner">Your turn</div>
-          <div class="topbar-right">
-            <span class="turn-clock" id="turn-clock">0:00</span>
-            <button class="btn btn-ghost btn-sm" id="btn-save">Save</button>
-          </div>
+          <span class="turn-clock" id="turn-clock">0:00</span>
+          <button class="icon-btn log-toggle" id="btn-log" aria-label="Activity log" title="Activity">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zm-4 6h2v2H4zm4 0h12v2H8z" /></svg>
+          </button>
+          <button class="icon-btn" id="btn-save" aria-label="Save game" title="Save">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 2v4h8V5H7zm5 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg>
+          </button>
         </header>
 
         <main class="board-area">
@@ -97,22 +116,27 @@
 
         <aside class="sidebar">
           <div class="players" id="players"></div>
-          <div class="log-wrap">
-            <h3 class="section-title">Activity</h3>
+          <div class="log-wrap" id="log-wrap">
+            <div class="log-head">
+              <h3 class="section-title">Activity</h3>
+              <button class="icon-btn icon-btn-sm log-close" id="btn-log-close" aria-label="Close activity log">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.7 16.9 4.3 12 9.2 7.1 4.3 5.7 5.7l4.9 4.9-4.9 4.9 1.4 1.4 4.9-4.9 4.9 4.9 1.4-1.4-4.9-4.9z" /></svg>
+              </button>
+            </div>
             <ol class="log" id="log"></ol>
           </div>
         </aside>
 
         <footer class="actionbar">
-          <div class="dice-tray" id="dice-tray"></div>
-          <div class="controls" id="controls"></div>
           <div class="hand-wrap">
             <div class="hand-head">
-              <span class="section-title">Your hand</span>
+              <span class="section-title" id="hand-title">Your hand</span>
               <span class="hand-count" id="hand-count"></span>
             </div>
             <div class="hand" id="hand"></div>
           </div>
+          <div class="dice-tray" id="dice-tray"></div>
+          <div class="controls" id="controls"></div>
         </footer>
       </section>
     </div>

@@ -1,7 +1,7 @@
 # Hex Island
 
 A hexagonal island of settlers, roads and trade, playable in the browser against
-one to four bots. Vite + TypeScript, HTML5 Canvas for the board, plain DOM for
+one to four bots, or with friends passing one phone around the table. Vite + TypeScript, HTML5 Canvas for the board, plain DOM for
 the panels, no backend — everything runs client-side.
 
 > **A personal fan project.** Hex Island is inspired by classic hex-and-resource
@@ -34,6 +34,27 @@ npm run build
 
 `npm run build` type-checks with `tsc --noEmit` and then produces a static bundle
 in `dist/` which can be served from anywhere (it uses relative asset paths).
+
+---
+
+## On your phone
+
+The game is published at **https://mralexslusa.github.io/hex-island/**. Open it
+on the phone and install it:
+
+- **Android (Chrome):** tap *Install on this phone* on the menu, or ⋮ → *Install app*.
+- **iPhone (Safari):** Share → *Add to Home Screen*.
+
+Once installed it opens full-screen and works with no signal.
+
+## Playing with friends (pass and play)
+
+*Play with friends* sets up a table of 2–5 seats on one device. Each seat is a
+person or a bot (any mix), with its own name and colour. When the move passes
+to another person — their turn, a discard after a seven, a trade offer to
+answer — the screen is covered with *Pass the phone to …* and their hand only
+appears once they tap *I'm …*. While bots play, every hand stays face down.
+The table you set up is remembered for next time.
 
 ---
 

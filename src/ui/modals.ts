@@ -14,9 +14,9 @@ import {
 } from '../game/constants';
 import { playableDevCards, tradeRatios } from '../game/rules';
 import { allScores } from '../game/scoring';
-import type { DevCardType, GameState, Resource, ResourceBag, TradeOffer } from '../game/types';
+import type { DevCardType, GameState, Player, Resource, ResourceBag, TradeOffer } from '../game/types';
 import { cardUrl } from '../render/assets';
-import { clear, el, openModal, stepper } from './dom';
+import { clear, el, openModal, qs, stepper } from './dom';
 import { bagTags } from './panels';
 
 function cardTile(resource: Resource, extra: HTMLElement[] = []): HTMLElement {
@@ -32,6 +32,37 @@ function describeBag(bag: Partial<ResourceBag>): string {
     (r) => `${bag[r]} ${RESOURCE_LABEL[r]}`,
   );
   return parts.length ? parts.join(', ') : 'nothing';
+}
+
+/* ------------------------------------------------------------------ *
+ * Pass and play: covers the table until the right person has the phone
+ * ------------------------------------------------------------------ */
+
+export function handoffScreen(player: Player, reason: string): Promise<void> {
+  return new Promise((resolve) => {
+    const button = el('button', { class: 'btn btn-primary btn-xl', type: 'button' }, `I'm ${player.name}`);
+    const cover = el(
+      'div',
+      { class: 'handoff', role: 'dialog', 'aria-modal': 'true', style: { ['--accent' as string]: player.color } },
+      [
+        el('div', { class: 'handoff-card' }, [
+          el('p', { class: 'handoff-kicker' }, 'Pass the phone to'),
+          el('div', { class: 'handoff-avatar', style: { background: player.color } }, player.name.slice(0, 1).toUpperCase()),
+          el('h2', { class: 'handoff-name' }, player.name),
+          el('p', { class: 'handoff-reason' }, reason),
+          button,
+          el('p', { class: 'handoff-note' }, 'Everyone else, look away from the screen.'),
+        ]),
+      ],
+    );
+    button.addEventListener('click', () => {
+      cover.classList.add('is-leaving');
+      window.setTimeout(() => cover.remove(), 180);
+      resolve();
+    });
+    qs('#modal-root').append(cover);
+    button.focus();
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -75,7 +106,7 @@ export function discardDialog(
     redraw();
 
     return {
-      title: 'The robber takes his cut',
+      title: `${state.players[player].name}, the robber takes his cut`,
       subtitle: `You hold ${bagTotal(hand)} cards, so you must discard ${owed}.`,
       body: [grid, counter],
       actions: [confirm],
@@ -297,7 +328,7 @@ export function offerResponseDialog(
       };
 
       return {
-        title: 'A trade offer',
+        title: `Trade offer for ${state.players[me].name}`,
         body: [body],
         actions: [
           el('button', { class: 'btn btn-ghost', onclick: () => close({ response: 'reject' }) }, 'Decline'),
